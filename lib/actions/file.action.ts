@@ -69,6 +69,8 @@ const createQueries = (
     limit?: number,
 ) => {
     const queries = [
+        // Appwrite returns only the related row ID unless it is selected
+        Query.select(["*", "owner.*"]),
         Query.or([
             Query.equal("owner", [currentUser.$id]),
             Query.contains("users", [currentUser.email]),
@@ -202,7 +204,8 @@ export async function getTotalSpaceUsed() {
         const files = await databases.listDocuments(
             appwriteConfig.databaseId,
             appwriteConfig.filesCollectionId,
-            [Query.equal("owner", [currentUser.$id])],
+            // Without a limit Appwrite returns only 25 rows
+            [Query.equal("owner", [currentUser.$id]), Query.limit(5000)],
         );
 
         const totalSpace = {

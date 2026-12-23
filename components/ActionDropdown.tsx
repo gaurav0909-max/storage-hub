@@ -48,7 +48,7 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
   };
 
   const handleRemoveUser = async (email: string) => {
-    const updatedEmails = emails.filter((e) => e !== email);
+    const updatedEmails = file.users.filter((e: string) => e !== email);
 
     const success = await updateFileUsers({
       fileId: file.$id,
@@ -57,7 +57,7 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
     });
 
     if (success) {
-      setEmails(updatedEmails);
+      setEmails([]);
       closeAllModels();
     }
   };
@@ -75,16 +75,23 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
           path,
         }),
 
-      share: () => updateFileUsers({ fileId: file.$id, emails, path }),
+      share: () =>
+        updateFileUsers({
+          fileId: file.$id,
+          // Add to the people who already have access instead of replacing them
+          emails: [...new Set([...file.users, ...emails.filter(Boolean)])],
+          path,
+        }),
       delete: () =>
         deleteFile({ fileId: file.$id, bucketFileId: file.bucketFileId, path }),
     };
     success = await actions[action.value as keyof typeof actions]();
 
     if (success) {
+      setEmails([]);
       closeAllModels();
-      setIsLoading(false);
     }
+    setIsLoading(false);
   };
 
   const renderDialogContent = () => {
