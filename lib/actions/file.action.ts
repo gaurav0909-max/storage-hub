@@ -7,21 +7,52 @@ import { ID, Models, Query } from "node-appwrite";
 import { constructFileUrl, getFileType, parseStringify } from "@/lib/utils";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/actions/user.action";
+import { MAX_FILE_SIZE } from "@/constants";
 
 const handleError = (error: unknown, message: string) => {
     console.log(error, message);
     throw error;
 };
 
-export const uploadFile = async ({
-    file,
-    ownerId,
-    accountId,
-    path,
-}: UploadFileProps) => {
+const MAX_SHARED_USERS = 50;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const requireUser = async () => {
+    const user = await getCurrentUser();
+    if (!user) throw new Error("Not authenticated");
+    return user;
+};
+
+const requireOwnedFile = async (fileId: string) => {
+    const user = await requireUser();
+    const { databases } = await createAdminClient();
+
+    const fileDoc = await databases
+        .getDocument(
+            appwriteConfig.databaseId,
+            appwriteConfig.filesCollectionId,
+            fileId,
+            [Query.select(["*", "owner.*"])],
+        )
+        .catch(() => null);
+
+    const ownerId =
+        typeof fileDoc?.owner === "string" ? fileDoc.owner : fileDoc?.owner?.$id;
+
+    if (!fileDoc || ownerId !== user.$id) throw new Error("File not found");
+
+    return { user, fileDoc, databases };
+};
+
+export const uploadFile = async ({ file, path }: UploadFileProps) => {
     const { storage, databases } = await createAdminClient();
 
     try {
+        const user = await requireUser();
+
+        if (!file || file.size <= 0) throw new Error("File is empty");
+        if (file.size > MAX_FILE_SIZE) throw new Error("File is too large");
+
         const inputFile = InputFile.fromBuffer(file, file.name);
 
         const bucketFile = await storage.createFile(
@@ -36,8 +67,8 @@ export const uploadFile = async ({
             url: constructFileUrl(bucketFile.$id),
             extension: getFileType(bucketFile.name).extension,
             size: bucketFile.sizeOriginal,
-            owner: ownerId,
-            accountId,
+            owner: user.$id,
+            accountId: user.accountId,
             users: [],
             bucketFileId: bucketFile.$id,
         };
@@ -115,85 +146,86 @@ export const getFiles = async ({ types = [], searchText = '', sort = '$createdAt
     }
 }
 
-export const renameFile = async ({
-    fileId,
-    name,
-    extension,
-    path
-}: RenameFileProps) => {
-    const { databases } = await createAdminClient();
-
+export const renameFile = async ({ fileId, name, path }: RenameFileProps) => {
     try {
-        const newName = `${name}.${extension}`;
+        const { fileDoc, databases } = await requireOwnedFile(fileId);
+
+        // The extension always comes from the stored document, never the browser
+        const extension: string = fileDoc.extension ?? "";
+        let base = String(name ?? "").trim();
+        if (extension && base.toLowerCase().endsWith(`.${extension.toLowerCase()}`)) {
+            base = base.slice(0, -(extension.length + 1)).trim();
+        }
+        if (!base) throw new Error("Name cannot be empty");
+
         const updatedFile = await databases.updateDocument(
             appwriteConfig.databaseId,
             appwriteConfig.filesCollectionId,
             fileId,
-            {
-                name: newName,
-            }
-        )
+            { name: extension ? `${base}.${extension}` : base },
+        );
 
         revalidatePath(path);
 
-        return parseStringify(updatedFile)
+        return parseStringify(updatedFile);
     } catch (error) {
-        handleError(error, "Failed to rename file")
+        handleError(error, "Failed to rename file");
     }
-}
+};
 
 export const updateFileUsers = async ({
     fileId,
     emails,
-    path
+    path,
 }: UpdateFileUsersProps) => {
-    const { databases } = await createAdminClient();
-
     try {
+        const { databases } = await requireOwnedFile(fileId);
+
+        const cleaned = [
+            ...new Set((emails ?? []).map((e) => String(e).trim().toLowerCase())),
+        ];
+        if (cleaned.some((e) => !EMAIL_REGEX.test(e))) {
+            throw new Error("Invalid email address");
+        }
+        if (cleaned.length > MAX_SHARED_USERS) {
+            throw new Error(`You can share with at most ${MAX_SHARED_USERS} people`);
+        }
 
         const updatedFile = await databases.updateDocument(
             appwriteConfig.databaseId,
             appwriteConfig.filesCollectionId,
             fileId,
-            {
-                users: emails,
-            }
-        )
+            { users: cleaned },
+        );
 
         revalidatePath(path);
 
-        return parseStringify(updatedFile)
+        return parseStringify(updatedFile);
     } catch (error) {
-        handleError(error, "Failed to rename file")
+        handleError(error, "Failed to share file");
     }
-}
+};
 
-export const deleteFile = async ({
-    fileId,
-    bucketFileId,
-    path
-}: DeleteFileProps) => {
-    const { databases, storage } = await createAdminClient();
-
+export const deleteFile = async ({ fileId, path }: DeleteFileProps) => {
     try {
+        const { fileDoc, databases } = await requireOwnedFile(fileId);
+        const { storage } = await createAdminClient();
 
-        const deletedFile = await databases.deleteDocument(
+        await databases.deleteDocument(
             appwriteConfig.databaseId,
             appwriteConfig.filesCollectionId,
             fileId,
-        )
+        );
 
-        if (deletedFile) {
-            await storage.deleteFile(appwriteConfig.bucketId, bucketFileId);
-        }
+        await storage.deleteFile(appwriteConfig.bucketId, fileDoc.bucketFileId);
 
         revalidatePath(path);
 
-        return parseStringify({ status: "success" })
+        return parseStringify({ status: "success" });
     } catch (error) {
-        handleError(error, "Failed to rename file")
+        handleError(error, "Failed to delete file");
     }
-}
+};
 
 export async function getTotalSpaceUsed() {
     try {
@@ -201,12 +233,24 @@ export async function getTotalSpaceUsed() {
         const currentUser = await getCurrentUser();
         if (!currentUser) throw new Error("User is not authenticated.");
 
-        const files = await databases.listDocuments(
-            appwriteConfig.databaseId,
-            appwriteConfig.filesCollectionId,
-            // Without a limit Appwrite returns only 25 rows
-            [Query.equal("owner", [currentUser.$id]), Query.limit(5000)],
-        );
+        // Appwrite returns at most 25 rows by default, so read every page
+        const documents: Models.Document[] = [];
+        const PAGE_SIZE = 100;
+        let cursor: string | undefined;
+        while (true) {
+            const page = await databases.listDocuments(
+                appwriteConfig.databaseId,
+                appwriteConfig.filesCollectionId,
+                [
+                    Query.equal("owner", [currentUser.$id]),
+                    Query.limit(PAGE_SIZE),
+                    ...(cursor ? [Query.cursorAfter(cursor)] : []),
+                ],
+            );
+            documents.push(...page.documents);
+            if (page.documents.length < PAGE_SIZE) break;
+            cursor = page.documents[page.documents.length - 1].$id;
+        }
 
         const totalSpace = {
             image: { size: 0, latestDate: "" },
@@ -218,7 +262,7 @@ export async function getTotalSpaceUsed() {
             all: 2 * 1024 * 1024 * 1024 /* 2GB available bucket storage */,
         };
 
-        files.documents.forEach((file) => {
+        documents.forEach((file) => {
             const fileType = file.type as FileType;
             totalSpace[fileType].size += file.size;
             totalSpace.used += file.size;

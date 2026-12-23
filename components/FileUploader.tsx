@@ -10,7 +10,7 @@ import { uploadFile } from "@/lib/actions/file.action";
 import { usePathname } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 
-const FileUploader = ({ ownerId, accountId, className }: FileUploaderProps) => {
+const FileUploader = ({ className }: FileUploaderProps) => {
   const path = usePathname();
   const { toast } = useToast();
   const [files, setFiles] = useState<File[]>([]);
@@ -36,7 +36,7 @@ const FileUploader = ({ ownerId, accountId, className }: FileUploaderProps) => {
           });
         }
 
-        return uploadFile({ file, ownerId, accountId, path }).then(
+        return uploadFile({ file, path }).then(
           (uploadedFile) => {
             if (uploadedFile) {
               setFiles((prevFiles) =>
@@ -49,7 +49,7 @@ const FileUploader = ({ ownerId, accountId, className }: FileUploaderProps) => {
 
       const uploadedFiles = await Promise.all(uploadPromises);
     },
-    [ownerId, accountId, path]
+    [path]
   );
 
   const { getRootProps, getInputProps } = useDropzone({ onDrop });

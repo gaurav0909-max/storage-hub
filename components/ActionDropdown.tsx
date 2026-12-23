@@ -71,7 +71,6 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
         renameFile({
           fileId: file.$id,
           name,
-          extension: file.extension,
           path,
         }),
 
@@ -83,7 +82,7 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
           path,
         }),
       delete: () =>
-        deleteFile({ fileId: file.$id, bucketFileId: file.bucketFileId, path }),
+        deleteFile({ fileId: file.$id, path }),
     };
     success = await actions[action.value as keyof typeof actions]();
 
