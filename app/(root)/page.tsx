@@ -5,13 +5,15 @@ import ActionDropdown from "@/components/ActionDropdown";
 import { Separator } from "@/components/ui/separator";
 import { convertFileSize, getUsageSummary } from "@/lib/utils";
 import { getFiles, getTotalSpaceUsed } from "@/lib/actions/file.action";
+import { getCurrentUser } from "@/lib/actions/user.action";
 import FormattedDateTime from "@/components/FormattedDateTime";
 import Thumbnail from "@/components/Thumbnail";
 
 const Dashboard = async () => {
-  const [files, totalSpace] = await Promise.all([
+  const [files, totalSpace, currentUser] = await Promise.all([
     getFiles({ types: [], limit: 10 }),
     getTotalSpaceUsed(),
+    getCurrentUser(),
   ]);
 
   const usageSummary = getUsageSummary(totalSpace);
@@ -79,7 +81,7 @@ const Dashboard = async () => {
                       className="caption"
                     />
                   </div>
-                  <ActionDropdown file={file} />
+                  <ActionDropdown file={file} currentUserId={currentUser?.$id} />
                 </div>
               </Link>
             ))}

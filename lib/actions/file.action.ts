@@ -17,9 +17,16 @@ const handleError = (error: unknown, message: string) => {
 const MAX_SHARED_USERS = 50;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Expected refusals are returned to the browser as { ok: false, message }.
+// Thrown errors are hidden by Next.js in production, so the text must be returned.
+class ExpectedError extends Error {}
+const NOT_OWNER_MESSAGE = "Only the owner can do this.";
+
 const requireUser = async () => {
     const user = await getCurrentUser();
-    if (!user) throw new Error("Not authenticated");
+    if (!user || typeof user.$id !== "string" || !user.$id) {
+        throw new ExpectedError("Please sign in again.");
+    }
     return user;
 };
 
@@ -36,10 +43,21 @@ const requireOwnedFile = async (fileId: string) => {
         )
         .catch(() => null);
 
-    const ownerId =
-        typeof fileDoc?.owner === "string" ? fileDoc.owner : fileDoc?.owner?.$id;
+    const rawOwner = fileDoc?.owner;
+    const ownerId: unknown =
+        typeof rawOwner === "string" ? rawOwner : rawOwner?.$id;
 
-    if (!fileDoc || ownerId !== user.$id) throw new Error("File not found");
+    // Refuse by default: both IDs must exist and be identical strings.
+    // The "users" sharing list is never consulted here.
+    const allowed =
+        !!fileDoc &&
+        typeof ownerId === "string" &&
+        ownerId.length > 0 &&
+        typeof user.$id === "string" &&
+        user.$id.length > 0 &&
+        ownerId === user.$id;
+
+    if (!allowed) throw new ExpectedError(NOT_OWNER_MESSAGE);
 
     return { user, fileDoc, databases };
 };
@@ -146,7 +164,11 @@ export const getFiles = async ({ types = [], searchText = '', sort = '$createdAt
     }
 }
 
-export const renameFile = async ({ fileId, name, path }: RenameFileProps) => {
+export const renameFile = async ({
+    fileId,
+    name,
+    path,
+}: RenameFileProps): Promise<FileActionResult> => {
     try {
         const { fileDoc, databases } = await requireOwnedFile(fileId);
 
@@ -156,7 +178,7 @@ export const renameFile = async ({ fileId, name, path }: RenameFileProps) => {
         if (extension && base.toLowerCase().endsWith(`.${extension.toLowerCase()}`)) {
             base = base.slice(0, -(extension.length + 1)).trim();
         }
-        if (!base) throw new Error("Name cannot be empty");
+        if (!base) throw new ExpectedError("Name cannot be empty.");
 
         const updatedFile = await databases.updateDocument(
             appwriteConfig.databaseId,
@@ -167,9 +189,11 @@ export const renameFile = async ({ fileId, name, path }: RenameFileProps) => {
 
         revalidatePath(path);
 
-        return parseStringify(updatedFile);
+        return { ok: true, file: parseStringify(updatedFile) };
     } catch (error) {
+        if (error instanceof ExpectedError) return { ok: false, message: error.message };
         handleError(error, "Failed to rename file");
+        return { ok: false, message: "Something went wrong. Please try again." };
     }
 };
 
@@ -177,7 +201,7 @@ export const updateFileUsers = async ({
     fileId,
     emails,
     path,
-}: UpdateFileUsersProps) => {
+}: UpdateFileUsersProps): Promise<FileActionResult> => {
     try {
         const { databases } = await requireOwnedFile(fileId);
 
@@ -185,10 +209,10 @@ export const updateFileUsers = async ({
             ...new Set((emails ?? []).map((e) => String(e).trim().toLowerCase())),
         ];
         if (cleaned.some((e) => !EMAIL_REGEX.test(e))) {
-            throw new Error("Invalid email address");
+            throw new ExpectedError("Enter valid email addresses.");
         }
         if (cleaned.length > MAX_SHARED_USERS) {
-            throw new Error(`You can share with at most ${MAX_SHARED_USERS} people`);
+            throw new ExpectedError(`You can share with at most ${MAX_SHARED_USERS} people.`);
         }
 
         const updatedFile = await databases.updateDocument(
@@ -200,13 +224,18 @@ export const updateFileUsers = async ({
 
         revalidatePath(path);
 
-        return parseStringify(updatedFile);
+        return { ok: true, file: parseStringify(updatedFile) };
     } catch (error) {
+        if (error instanceof ExpectedError) return { ok: false, message: error.message };
         handleError(error, "Failed to share file");
+        return { ok: false, message: "Something went wrong. Please try again." };
     }
 };
 
-export const deleteFile = async ({ fileId, path }: DeleteFileProps) => {
+export const deleteFile = async ({
+    fileId,
+    path,
+}: DeleteFileProps): Promise<FileActionResult> => {
     try {
         const { fileDoc, databases } = await requireOwnedFile(fileId);
         const { storage } = await createAdminClient();
@@ -221,9 +250,11 @@ export const deleteFile = async ({ fileId, path }: DeleteFileProps) => {
 
         revalidatePath(path);
 
-        return parseStringify({ status: "success" });
+        return { ok: true };
     } catch (error) {
+        if (error instanceof ExpectedError) return { ok: false, message: error.message };
         handleError(error, "Failed to delete file");
+        return { ok: false, message: "Something went wrong. Please try again." };
     }
 };
 

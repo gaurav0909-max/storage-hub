@@ -68,3 +68,7 @@ declare interface ShareInputProps {
     onInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onRemove: (email: string) => void;
 }
+
+declare type FileActionResult =
+    | { ok: true; file?: unknown }
+    | { ok: false; message: string };

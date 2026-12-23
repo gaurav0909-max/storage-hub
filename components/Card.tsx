@@ -6,7 +6,13 @@ import Thumbnail from "./Thumbnail";
 import FormattedDateTime from "./FormattedDateTime";
 import ActionDropdown from "./ActionDropdown";
 
-const Card = ({ file }: { file: Models.Document }) => {
+const Card = ({
+  file,
+  currentUserId,
+}: {
+  file: Models.Document;
+  currentUserId?: string;
+}) => {
   return (
     <Link href={file.url || ""} target="_blank" className="file-card">
       <div className="flex justify-between">
@@ -19,7 +25,7 @@ const Card = ({ file }: { file: Models.Document }) => {
         />
 
         <div className="flex flex-col items-end justify-between">
-          <ActionDropdown file={file} />
+          <ActionDropdown file={file} currentUserId={currentUserId} />
           <p className="body-1">{convertFileSize(file.size)}</p>
         </div>
       </div>
