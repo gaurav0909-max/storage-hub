@@ -1,7 +1,8 @@
 import Card from "@/components/Card";
 import Sort from "@/components/Sort";
 import { getFiles } from "@/lib/actions/file.action";
-import { getFileTypesParams } from "@/lib/utils";
+import { getCurrentUser } from "@/lib/actions/user.action";
+import { convertFileSize, getFileTypesParams } from "@/lib/utils";
 import { Models } from "node-appwrite";
 import React from "react";
 
@@ -13,7 +14,15 @@ const page = async ({ searchParams, params }: SearchParamProps) => {
 
   const types = getFileTypesParams(type) as FileType[];
 
-  const files = await getFiles({ types, searchText, sort });
+  const [files, currentUser] = await Promise.all([
+    getFiles({ types, searchText, sort }),
+    getCurrentUser(),
+  ]);
+  const totalSize = files.documents.reduce(
+    (sum: number, file: Models.Document) => sum + file.size,
+    0,
+  );
+
   return (
     <div className="page-container">
       <section className="w-full">
@@ -21,7 +30,7 @@ const page = async ({ searchParams, params }: SearchParamProps) => {
 
         <div className="total-size-section">
           <p className="body-1">
-            Total: <span className="h5">0 MB</span>
+            Total: <span className="h5">{convertFileSize(totalSize)}</span>
           </p>
 
           <div className="sort-container">
@@ -36,7 +45,7 @@ const page = async ({ searchParams, params }: SearchParamProps) => {
       {files.total > 0 ? (
         <section className="file-list">
           {files.documents.map((file: Models.Document) => (
-            <Card key={file.$id} file={file} />
+            <Card key={file.$id} file={file} currentUserId={currentUser?.$id} />
           ))}
         </section>
       ) : (

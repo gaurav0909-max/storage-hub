@@ -30,13 +30,30 @@ import {
 import { usePathname } from "next/navigation";
 import { FileDetails, ShareInput } from "./ActionsModalContent";
 
-const ActionDropdown = ({ file }: { file: Models.Document }) => {
+const OWNER_ONLY_ACTIONS = ["rename", "share", "delete"];
+const UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again.";
+
+const ActionDropdown = ({
+  file,
+  currentUserId,
+}: {
+  file: Models.Document;
+  currentUserId?: string;
+}) => {
+  // Hiding buttons is only for clarity; the server enforces ownership.
+  const ownerId = typeof file.owner === "string" ? file.owner : file.owner?.$id;
+  const isOwner = !!currentUserId && !!ownerId && ownerId === currentUserId;
+  const visibleActions = actionsDropdownItems.filter(
+    (item) => isOwner || !OWNER_ONLY_ACTIONS.includes(item.value),
+  );
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [action, setAction] = useState<ActionType | null>(null);
   const [name, setName] = useState(file.name);
   const [isLoading, setIsLoading] = useState(false);
   const [emails, setEmails] = useState<string[]>([]);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const path = usePathname();
 
@@ -45,44 +62,66 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
     setIsDropdownOpen(false);
     setAction(null);
     setName(file.name);
+    setErrorMessage("");
   };
 
   const handleRemoveUser = async (email: string) => {
-    const updatedEmails = emails.filter((e) => e !== email);
+    const updatedEmails = file.users.filter((e: string) => e !== email);
 
-    const success = await updateFileUsers({
-      fileId: file.$id,
-      emails: updatedEmails,
-      path,
-    });
+    setErrorMessage("");
+    try {
+      const result = await updateFileUsers({
+        fileId: file.$id,
+        emails: updatedEmails,
+        path,
+      });
 
-    if (success) {
-      setEmails(updatedEmails);
-      closeAllModels();
+      if (result?.ok) {
+        setEmails([]);
+        closeAllModels();
+      } else {
+        setErrorMessage(result?.message || UNEXPECTED_ERROR_MESSAGE);
+      }
+    } catch {
+      setErrorMessage(UNEXPECTED_ERROR_MESSAGE);
     }
   };
 
   const handleActions = async () => {
     if (!action) return;
     setIsLoading(true);
-    let success = false;
+    setErrorMessage("");
     const actions = {
       rename: () =>
         renameFile({
           fileId: file.$id,
           name,
-          extension: file.extension,
           path,
         }),
 
-      share: () => updateFileUsers({ fileId: file.$id, emails, path }),
+      share: () =>
+        updateFileUsers({
+          fileId: file.$id,
+          // Add to the people who already have access instead of replacing them
+          emails: [...new Set([...file.users, ...emails.filter(Boolean)])],
+          path,
+        }),
       delete: () =>
-        deleteFile({ fileId: file.$id, bucketFileId: file.bucketFileId, path }),
+        deleteFile({ fileId: file.$id, path }),
     };
-    success = await actions[action.value as keyof typeof actions]();
+    try {
+      const result = await actions[action.value as keyof typeof actions]();
 
-    if (success) {
-      closeAllModels();
+      if (result?.ok) {
+        setEmails([]);
+        closeAllModels();
+      } else {
+        // Keep the window open and explain why
+        setErrorMessage(result?.message || UNEXPECTED_ERROR_MESSAGE);
+      }
+    } catch {
+      setErrorMessage(UNEXPECTED_ERROR_MESSAGE);
+    } finally {
       setIsLoading(false);
     }
   };
@@ -116,6 +155,11 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
             <p className="delete-confirmation">
               Are you sure you want to delete
               <span className="delete-file-name"> {file.name}</span>?
+            </p>
+          )}
+          {errorMessage && (
+            <p role="alert" className="text-center text-sm font-medium text-red-500">
+              {errorMessage}
             </p>
           )}
         </DialogHeader>
@@ -158,7 +202,7 @@ const ActionDropdown = ({ file }: { file: Models.Document }) => {
             {file.name}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {actionsDropdownItems.map((actionItem) => (
+          {visibleActions.map((actionItem) => (
             <DropdownMenuItem
               key={actionItem.value}
               className="shad-dropdown-item"

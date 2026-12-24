@@ -15,8 +15,6 @@ declare interface SearchParamProps {
 
 declare interface UploadFileProps {
     file: File;
-    ownerId: string;
-    accountId: string;
     path: string;
 }
 declare interface GetFilesProps {
@@ -28,7 +26,6 @@ declare interface GetFilesProps {
 declare interface RenameFileProps {
     fileId: string;
     name: string;
-    extension: string;
     path: string;
 }
 declare interface UpdateFileUsersProps {
@@ -38,13 +35,10 @@ declare interface UpdateFileUsersProps {
 }
 declare interface DeleteFileProps {
     fileId: string;
-    bucketFileId: string;
     path: string;
 }
 
 declare interface FileUploaderProps {
-    ownerId: string;
-    accountId: string;
     className?: string;
 }
 
@@ -74,3 +68,7 @@ declare interface ShareInputProps {
     onInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onRemove: (email: string) => void;
 }
+
+declare type FileActionResult =
+    | { ok: true; file?: unknown }
+    | { ok: false; message: string };

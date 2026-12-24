@@ -63,7 +63,7 @@ export const getFileType = (fileName: string) => {
     "afphoto",
     "afphoto",
   ];
-  const imageExtensions = ["jpg", "jpeg", "png", "gif", "bmp", "svg", "webp"];
+  const imageExtensions = ["jpg", "jpeg", "png", "gif", "bmp", "svg", "webp", "avif"];
   const videoExtensions = ["mp4", "avi", "mov", "mkv", "webm"];
   const audioExtensions = ["mp3", "wav", "ogg", "flac"];
 

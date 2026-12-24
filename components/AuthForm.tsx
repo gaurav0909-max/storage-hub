@@ -57,9 +57,10 @@ const AuthForm = ({ type }: { type: FormType }) => {
             })
           : await signInUser({ email: values.email });
 
-      setAccountId(user.accountId);
+      if (user.accountId) setAccountId(user.accountId);
+      else setErrorMessage("No account found for this email. Please sign up.");
     } catch {
-      setErrorMessage("Failed to create account. Please try again.");
+      setErrorMessage("Something went wrong. Please try again.");
     } finally {
       setIsLoading(false);
     }

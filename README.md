@@ -1,36 +1,61 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Storage Hub
 
-## Getting Started
+Secure cloud file management with uploads, previews and share links.
 
-First, run the development server:
+**Live demo:** https://storage-hub.vercel.app
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Tech stack
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Next.js 15 (App Router, Server Actions)
+- TypeScript
+- Tailwind CSS with shadcn/ui
+- Appwrite (auth, database, file storage)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Features
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Sign up and sign in with a one-time code sent by email
+- Drag-and-drop uploads, up to 50 MB per file
+- Image thumbnails and file-type icons
+- Rename, download, delete and view file details
+- Share files with other users by email
+- Search by name and sort by date, name or size
+- Separate views for documents, images, media and other files
+- Dashboard with storage used per file type
 
-## Learn More
+## Local setup
 
-To learn more about Next.js, take a look at the following resources:
+You need Node.js 20 or later and an [Appwrite](https://appwrite.io) project.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Install dependencies:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   ```bash
+   npm install
+   ```
 
-## Deploy on Vercel
+2. Copy `.env.example` to `.env.local` and fill in the values:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   | Variable | Value |
+   | --- | --- |
+   | `NEXT_PUBLIC_APPWRITE_ENDPOINT` | API endpoint, for example `https://<region>.cloud.appwrite.io/v1` |
+   | `NEXT_PUBLIC_APPWRITE_PROJECT` | Project ID |
+   | `NEXT_PUBLIC_APPWRITE_DATABASE` | Database ID |
+   | `NEXT_PUBLIC_APPWRITE_USERS_COLLECTION` | ID of the `users` collection |
+   | `NEXT_PUBLIC_APPWRITE_FILES_COLLECTION` | ID of the `files` collection |
+   | `NEXT_PUBLIC_APPWRITE_BUCKET` | Storage bucket ID |
+   | `NEXT_APPWRITE_KEY` | Server API key (secret, never commit it) |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+3. Set up Appwrite:
+
+   - **Auth:** enable Email OTP.
+   - **`users` collection:** `fullName` (string 255), `email` (email), `avatar` (URL), `accountId` (string 255), all required. Index `email` and `accountId`.
+   - **`files` collection:** `name` (string 255), `url` (URL), `type` (enum: `image`, `document`, `video`, `audio`, `other`), `bucketFileId` (string 255), `accountId` (string 255), all required; `extension` (string 50), `size` (integer), `users` (string array) and `owner` (many-to-one relationship to `users`). Full-text index on `name`, index on `type`.
+   - **Collection permissions:** `read` for the `users` role. All writes go through the server with the API key.
+   - **Storage bucket:** maximum file size 50 MB, `read` for `any` so that file links open.
+   - **API key scopes:** read and write for users, sessions, databases, collections, documents, files and buckets.
+   - **Web platforms:** `localhost` and your deployment domain.
+
+4. Start the app and open http://localhost:3000:
+
+   ```bash
+   npm run dev
+   ```
